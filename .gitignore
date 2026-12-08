@@ -7,3 +7,5 @@ simWorkspace/
 */simWorkspace/
 .spinal-sbt/
 .vscode/settings.json
+.metals/
+build/

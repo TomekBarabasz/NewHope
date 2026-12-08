@@ -65,10 +65,6 @@ lazy val aht10 = (project in file("aht10"))
   .dependsOn(vertebra, com % "compile->compile;test->test", mimas_v2)
   .settings(hwSettings)
 
-lazy val sandbox = (project in file("sandbox"))
-  .dependsOn(vertebra)
-  .settings(hwSettings)
-
 // Dema MCB (McbDemoTop, MigTop, MIG 32 b / 100 MHz); kontroler w lib/mimas_v2.
 lazy val mcb_demo = (project in file("mcb_demo"))
   .dependsOn(vertebra, mimas_v2, libMimas)
@@ -81,6 +77,21 @@ lazy val vgademo = (project in file("vgademo"))
 lazy val uartdemo = (project in file("uart_demo"))
   .dependsOn(vertebra, mimas_v2)
   .settings(hwSettings)
+
+lazy val sandbox = (project in file("sandbox"))
+  .dependsOn(vertebra)
+  .settings(hwSettings)
+
+lazy val dsp_bootcamp = (project in file("dsp-bootcamp"))
+  .dependsOn(vertebra)
+  .settings(hwSettings)
+
+lazy val formal = (project in file("formal-bootcamp"))
+  .dependsOn(vertebra)
+  .settings(hwSettings)
+
+lazy val scala_sandbox = (project in file("plain-scala"))
+   .settings(Compile / scalaSource := baseDirectory.value)
 
 // ---------------------------------------------------------------------
 //  vertebra-hil: weryfikacja IP na sprzecie (vertebra-hil/vertebra-hil.md).

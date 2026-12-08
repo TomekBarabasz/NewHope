@@ -221,7 +221,7 @@ case class AxiLite4ReadChecker(axi: AxiLite4,
 case class AxiLite4DataChecker(axi: AxiLite4,
                                wr: AxiLite4WriteChecker,
                                sameReg: (UInt, UInt) => Bool,
-                               resetValue: Bits) extends Area {
+                               resetValue: UInt => Bits) extends Area {
   import axi.{aw, w, b, ar, r}
   val dw   = axi.config.dataWidth
   val OKAY = B"00"
@@ -229,8 +229,12 @@ case class AxiLite4DataChecker(axi: AxiLite4,
   val fAddr = UInt(axi.config.addressWidth bits)
   anyconst(fAddr)
 
+  // wartość rejestru pod fAddr po resecie (zależy od fAddr, więc nie jako init)
+  val rstValue = resetValue(fAddr)
+
   // --- strona zapisu: zapamiętaj trwający zapis, zatwierdź go na B ---
-  val shadow = Reg(Bits(dw bits)) init(resetValue)
+  val shadow = Reg(Bits(dw bits))
+  when(wr.reset)(shadow := rstValue)
   val wrHit  = Reg(Bool()) init(False)
   val wrData = Reg(Bits(dw bits)) init(0)
   val wrStrb = Reg(Bits(dw / 8 bits)) init(0)
@@ -267,7 +271,7 @@ case class AxiLite4DataChecker(axi: AxiLite4,
   }
 
   cover(r.fire && rdCheck)                                // sprawdzenie w ogóle zachodzi
-  cover(r.fire && rdCheck && r.payload.data =/= resetValue) // zapis, potem odczyt tej wartości
+  cover(r.fire && rdCheck && r.payload.data =/= rstValue) // zapis, potem odczyt tej wartości
 }
 
 object AxiLiteSlaveFormalRun extends App {
@@ -304,36 +308,46 @@ object AxiLiteSlaveFormalExRun extends App {
       val data = AxiLite4DataChecker(
         axi, wr,
         sameReg    = (a, b) => a(3 downto 2) === b(3 downto 2), // dekodowanie jak w DUT
-        resetValue = B(0, 32 bits)
+        resetValue = a => Vec(dut_.fInitValues.map(v => B(v, axi.config.dataWidth bits)))(a(3 downto 2))
       )
 
       // ---------------------------------------------------------------
       // KROK 5: niezmienniki specyficzne dla TEGO DUT, potrzebne tylko
       // do k-indukcji (withProve). Wiążą stan checkerów ze stanem DUT.
       // pull() wyciąga sygnał wewnętrzny DUT do testbencha.
+      //
+      // Jak w AxiLiteSlaveFormal_faxil: dut ma typ AxiLiteSlave, więc
+      // korzystamy tylko z hooków f* zdefiniowanych przez każdą implementację
+      // (fAwrOutstanding, fWrOutstanding, fRdOutstanding, fRegs).
       // ---------------------------------------------------------------
-      /*
-      val regs  = dut.regs.pull()
-      val rData = dut.rData.pull()
+      val fAwr  = dut.fAwrOutstanding.pull()
+      val fWr   = dut.fWrOutstanding.pull()
+      val fRd   = dut.fRdOutstanding.pull()
+      val regs  = dut.fRegs.pull()
+      val reg   = regs(data.fAddr(axi.config.addressWidth - 1 downto 2))
 
       when(wr.active) {
-        // zapis
-        assert(wr.awPending === wr.wPending)
-        assert(axi.b.valid === (wr.awPending === 1))
-        // odczyt
-        assert(axi.r.valid === (rd.arPending === 1))
+        // liczniki checkerów == "ile w toku" wyliczone ze stanu DUT
+        assert(wr.awPending === fAwr.resized)
+        assert(wr.wPending  === fWr.resized)
+        assert(rd.arPending === fRd.resized)
+
         // dane: rejestr pod fAddr zgadza się z kopią w checkerze
-        val reg = regs(data.fAddr(3 downto 2))
-        when(axi.b.valid && data.wrHit) {
+        // warunek jak przy aktualizacji shadow w checkerze (B z OKAY)
+        when(axi.b.valid && data.wrHit && axi.b.resp === data.OKAY) {
           assert(reg === data.merged)  // DUT już zapisał, checker czeka na B
         } otherwise {
           assert(reg === data.shadow)
         }
+        // trwa sprawdzany odczyt: odpowiedź R w toku; żaden zapis go nie przeciął,
+        // więc oczekiwana wartość wciąż równa się kopii. Dane tylko przy RVALID
+        // (DUT może mieć dowolną latencję między AR a R).
         when(data.rdCheck) {
-          assert(axi.r.valid)
-          assert(rData === data.rdExpect)
+          assert(rd.arPending =/= 0)
+          assert(wr.awPending === 0 && wr.wPending === 0)
+          assert(data.rdExpect === data.shadow)
+          when(axi.r.valid && axi.r.resp === data.OKAY)(assert(axi.r.data === data.rdExpect))
         }
       }
-      */
     })
 }

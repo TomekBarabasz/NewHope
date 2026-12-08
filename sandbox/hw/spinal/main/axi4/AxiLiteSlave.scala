@@ -28,17 +28,34 @@ abstract class AxiLiteSlave(c : AxiLiteCfg) extends Component {
    def fAwrOutstanding: UInt
    def fWrOutstanding:  UInt
    def fRdOutstanding:  UInt
+   // Aktualna zawartość rejestrów (dla niezmienników danych w AxiLiteSlaveFormalExRun)
+   def fRegs: Vec[Bits]
+   // Wartości rejestrów po resecie (zwykła Scala, nie sprzęt)
+   def fInitValues: Seq[BigInt]
 }
 
 case class RefAxiLiteSlave(c : AxiLiteCfg) extends AxiLiteSlave(c) {
     import c._
     val regs = Vec.fill(regCount)(Reg(Bits(dataWidth bits)) init(0))
-    val ctrl = AxiLite4SlaveFactory(io.bus)
+    // AxiLite4SlaveFactory wystawia RDATA kombinacyjnie z rejestru (za halfPipe
+    // jest tylko adres AR), więc zapis w trakcie czekającej odpowiedzi R zmienia
+    // RDATA - naruszenie AXI (wykryte formalnie, faxil_slave.v:334).
+    // Poprawka: payload R przez rejestr (m2sPipe), jak halfPipe w AxiLiteSlave_hp.
+    val bus = cloneOf(io.bus)                      // szyna widziana przez fabrykę
+    bus.aw   << io.bus.aw
+    bus.w    << io.bus.w
+    io.bus.b << bus.b
+    bus.ar   << io.bus.ar.haltWhen(io.bus.r.valid) // najwyżej 1 odczyt w toku
+    io.bus.r << bus.r.m2sPipe()                    // RDATA stabilne do RREADY
+
+    val ctrl = new AxiLite4SlaveFactory(bus, useWriteStrobes = true) // domyślnie WSTRB jest ignorowany
     for (i <- 0 until regCount) ctrl.readAndWrite(regs(i), address = i*cfg.bytePerWord)
 
     val fAwrOutstanding = io.bus.b.valid.asUInt
     val fWrOutstanding  = io.bus.b.valid.asUInt
-    val fRdOutstanding  = io.bus.r.valid.asUInt
+    val fRdOutstanding  = ctrl.readDataStage.valid.asUInt +^ io.bus.r.valid.asUInt
+    val fRegs           = regs
+    val fInitValues     = Seq.fill(regCount)(BigInt(0))
 }
 
 case class AxiLiteSlave_mem(c : AxiLiteCfg) extends AxiLiteSlave(c) {
@@ -75,6 +92,8 @@ import c._
     val fAwrOutstanding = io.bus.b.valid.asUInt
     val fWrOutstanding  = io.bus.b.valid.asUInt
     val fRdOutstanding  = io.bus.r.valid.asUInt
+    val fRegs           = Vec((0 until regCount).map(i => regs.readAsync(U(i, validAddrBits bits), readUnderWrite = writeFirst)))
+    val fInitValues     = (1 to regCount).map(BigInt(_))
 }
 
 // AW i W muszą być jednocześnie wystawione (i.e. valid)
@@ -136,6 +155,8 @@ import c._
    val fAwrOutstanding = aw.valid.asUInt +^ io.bus.b.valid.asUInt
    val fWrOutstanding  = w.valid.asUInt  +^ io.bus.b.valid.asUInt
    val fRdOutstanding  = io.bus.r.valid.asUInt
+   val fRegs           = regs
+   val fInitValues     = (1 to regCount).map(BigInt(_))
 }
 
 case class AxiLiteSlaveRead(bus : AxiLite4, addrBits: Int)(read: UInt => Bits) extends Area {
@@ -213,6 +234,8 @@ import c._
    val fAwrOutstanding = writer.fAwrOutstanding
    val fWrOutstanding  = writer.fWrOutstanding
    val fRdOutstanding  = reader.fRdOutstanding
+   val fRegs           = regs
+   val fInitValues     = (1 to regCount).map(BigInt(_))
 }
 
 case class AxiLiteSlaveVersions(c: AxiLiteCfg) {

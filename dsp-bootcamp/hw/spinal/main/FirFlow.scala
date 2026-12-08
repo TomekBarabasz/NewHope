@@ -67,5 +67,10 @@ case class FirFlowBridge(coeffs: Seq[Int], fifoDepth: Int, dataWidth: Int = 16, 
   // Lancuch: wyjscie FIR (Flow) -> Stream z flaga przepelnienia -> kolejka -> io.output
   //   - flow.toStream(flagaBool) : Flow na Stream; flaga = valid && !ready
   //   - stream.queue(glebokosc)  : skrot na StreamFifo
-  io.output << ???
+  //io.output << fir.io.output.toStream(io.overflow).queue(fifoDepth)
+  
+  // instantiate FIFO component manually:
+  val fifo = StreamFifo(SInt(outWidth bits), fifoDepth)
+  fifo.io.push << fir.io.output.toStream(io.overflow)
+  fifo.io.pop >> io.output
 }
