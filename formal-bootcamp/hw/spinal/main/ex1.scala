@@ -14,6 +14,7 @@ case class LoadCounter(max: Int = 9) extends Component {
   }
   val cnt = Reg(UInt(4 bits)) init 0
   io.wrap := False
+  
   when(io.load) {
     cnt := io.loadValue
   } elsewhen (io.en) {
@@ -24,6 +25,7 @@ case class LoadCounter(max: Int = 9) extends Component {
       cnt := cnt + 1
     }
   }
+
   io.value := cnt
 }
 
@@ -43,11 +45,37 @@ class LoadCounterFormal extends Component {
   when(dut.io.en && !dut.io.load && dut.io.value === 9) {
       assert(dut.io.wrap)
   }
+  // past && pastValid
+  when(pastValid() && past(dut.io.load)) {
+     assert(dut.io.value === past(dut.io.loadValue))
+  }
+  when(pastValid()) {
+      when(past(dut.io.en) && !past(dut.io.load) && past(dut.io.value) =/= 9) {
+         assert(dut.io.value === past(dut.io.value) + 1)
+      }
+      when(past(dut.io.en) && !past(dut.io.load) && past(dut.io.value) === 9) {
+         assert(dut.io.value === 0)
+      }
+      when(!past(dut.io.en) && !past(dut.io.load)) {
+         assert(dut.io.value === past(dut.io.value))
+      }
+      when(!past(dut.io.en) && !past(dut.io.load)) {
+         assert(stable(dut.io.value))
+      }
+      when(past(dut.io.wrap)) {
+         assert(dut.io.value === 0)
+         assert(!dut.io.wrap)
+      }
+  }
+
+  cover(dut.io.wrap)
 }
 
 object Ex01Run extends App {
   FormalConfig
     .withBMC(20)        // szukaj kontrprzykładu do 20 taktów od resetu
+    //.withProve(20)
+    .withCover(20)
     .withDebug          // nie kasuj katalogu wyników po sukcesie
     .doVerify(new LoadCounterFormal)
 }

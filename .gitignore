@@ -9,3 +9,4 @@ simWorkspace/
 .vscode/settings.json
 .metals/
 build/
+.bloop/
